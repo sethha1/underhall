@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Underhåll</string>
+    <string name="setup_title">Koppla till Underhåll</string>
+    <string name="setup_text">Öppna Underhåll på datorn, gå till Inställningar → Mobil och slå på mobilåtkomst. Skanna sedan QR-koden. Telefonen måste vara på samma wifi som datorn.</string>
+    <string name="scan">Skanna QR-kod</string>
+    <string name="manual">Eller ange adressen</string>
+    <string name="manual_hint">t.ex. http://192.168.1.20:48091</string>
+    <string name="connect">Anslut</string>
+    <string name="scan_prompt">Rikta kameran mot QR-koden i Underhåll</string>
+    <string name="error_title">Når inte Underhåll</string>
+    <string name="error_text">Kontrollera att\n• telefonen är på samma wifi som datorn\n• datorn är på och Underhåll är igång (ikonen vid klockan)\n• mobilåtkomst är påslagen i Inställningar → Mobil</string>
+    <string name="unpaired_title">Telefonen är inte parkopplad</string>
+    <string name="unpaired_text">Visa QR-koden i Underhåll på datorn (Inställningar → Mobil) och skanna den igen.</string>
+    <string name="retry">Försök igen</string>
+    <string name="change_server">Byt dator</string>
+    <string name="invalid_url">Det där ser inte ut som en adress till Underhåll</string>
+    <string name="downloading">Laddar ner %1$s…</string>
+    <string name="no_camera">Kameran behövs för att skanna och fotografera</string>
+</resources>
