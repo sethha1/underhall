@@ -1,0 +1,9 @@
+{
+  "name": "Underhåll",
+  "short_name": "Underhåll",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f7f6",
+  "theme_color": "#0f6e6a",
+  "icons": [{ "src": "icon-256.png", "sizes": "256x256", "type": "image/png" }]
+}

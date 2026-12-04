@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f6e6a">
+<title>Underhåll</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%230f6e6a'/><path d='M14.7 6.3a4 4 0 0 0-5.4 5.1l-4 4a1.4 1.4 0 0 0 2 2l4-4a4 4 0 0 0 5.1-5.4l-2.2 2.2-1.7-.4-.4-1.7z' fill='white'/></svg>">
+<link rel="icon" type="image/png" sizes="256x256" href="icon-256.png">
+<link rel="apple-touch-icon" href="icon-256.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <nav class="side">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" width="26" height="26"><rect width="24" height="24" rx="6" fill="currentColor"/><path d="M14.7 6.3a4 4 0 0 0-5.4 5.1l-4 4a1.4 1.4 0 0 0 2 2l4-4a4 4 0 0 0 5.1-5.4l-2.2 2.2-1.7-.4-.4-1.7z" fill="var(--bg)"/></svg>
+      <span>Underhåll</span>
+    </div>
+    <a href="#/" data-nav="oversikt"><i>◉</i><span>Översikt</span></a>
+    <a href="#/ao" data-nav="ao"><i>☰</i><span>Arbetsordrar</span><b class="badge" id="nav-ao"></b></a>
+    <a href="#/objekt" data-nav="objekt"><i>⌂</i><span>Objekt</span></a>
+    <a href="#/planer" data-nav="planer"><i>↻</i><span>Planer</span></a>
+    <a href="#/lager" data-nav="lager"><i>▣</i><span>Reservdelar</span></a>
+    <a href="#/felanmalan" data-nav="felanmalan" class="fault"><i>!</i><span>Felanmälan</span></a>
+    <a href="#/installningar" data-nav="installningar" class="bottom"><i>⚙</i><span>Inställningar</span></a>
+  </nav>
+  <main id="view"></main>
+</div>
+<div id="modal" class="modal hidden"><div class="modal-box"><div id="modal-body"></div></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>

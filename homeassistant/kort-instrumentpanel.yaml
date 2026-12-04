@@ -1,0 +1,29 @@
+# Kort för en instrumentpanel i Home Assistant.
+# Lägg till ett kort → Visa kodredigerare → klistra in.
+
+type: vertical-stack
+cards:
+  - type: glance
+    title: Underhåll
+    show_state: true
+    entities:
+      - entity: sensor.underhall_forsenade
+        name: Försenade
+      - entity: sensor.underhall_kommande
+        name: 14 dagar
+      - entity: sensor.underhall_felanmalningar
+        name: Fel
+      - entity: sensor.underhall_lagt_lager
+        name: Köpa
+  - type: markdown
+    content: >
+      {% set f = state_attr('sensor.underhall_forsenade', 'arbetsordrar') or [] %}
+      {% set k = state_attr('sensor.underhall_kommande', 'arbetsordrar') or [] %}
+      {% for w in f %}🔴 **{{ w.titel }}** – {{ w.objekt }} ({{ w.forfaller }})
+
+      {% endfor %}{% for w in k %}🟡 {{ w.titel }} – {{ w.objekt }} ({{ w.forfaller }})
+
+      {% endfor %}{% if not f and not k %}✅ Inget underhåll de närmaste två veckorna{% endif %}
+  # Om du speglar till en att-göra-lista kan du bocka av direkt här:
+  - type: todo-list
+    entity: todo.underhall

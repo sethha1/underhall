@@ -1,0 +1,6 @@
+# Paket som byggs in i Windows-installationen (utan uvicorn[standard], som inte behövs där)
+fastapi
+uvicorn
+httpx
+python-multipart
+colorama

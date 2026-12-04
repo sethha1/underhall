@@ -1,0 +1,15 @@
+[Unit]
+Description=Underhåll – underhållssystem
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/underhall
+EnvironmentFile=-/opt/underhall/.env
+Environment=DATA_DIR=/opt/underhall/data
+Environment=TZ=Europe/Stockholm
+ExecStart=/opt/underhall/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8090
+Restart=always
+User=underhall
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,127 @@
+# =====================================================================
+# Underhåll – exempel för Home Assistant
+# Lägg filen i /config/packages/underhall.yaml och aktivera packages i
+# configuration.yaml:
+#
+#   homeassistant:
+#     packages: !include_dir_named packages
+#
+# Lägg i secrets.yaml (nyckeln står under Inställningar i Underhåll):
+#   underhall_api_key: "DIN-NYCKEL"
+#
+# Byt 192.168.50.X mot adressen där Underhåll körs.
+# Byt notify.mobile_app_din_telefon mot din egen notify-tjänst.
+# =====================================================================
+
+rest_command:
+  underhall_felanmalan:
+    url: "http://192.168.50.X:8090/api/ha/felanmalan"
+    method: POST
+    headers:
+      X-Api-Key: !secret underhall_api_key
+    content_type: "application/json"
+    payload: >
+      {"title": {{ title | tojson }},
+       "objekt": {{ (objekt | default('')) | tojson }},
+       "description": {{ (description | default('')) | tojson }},
+       "priority": {{ priority | default(1) }}}
+
+  underhall_klar:
+    url: "http://192.168.50.X:8090/api/ha/klar"
+    method: POST
+    headers:
+      X-Api-Key: !secret underhall_api_key
+    content_type: "application/json"
+    payload: '{"ao": {{ ao | tojson }}}'
+
+  underhall_matarstallning:
+    url: "http://192.168.50.X:8090/api/ha/matarstallning"
+    method: POST
+    headers:
+      X-Api-Key: !secret underhall_api_key
+    content_type: "application/json"
+    payload: '{"objekt": {{ objekt | tojson }}, "value": {{ value }}}'
+
+  underhall_synk:
+    url: "http://192.168.50.X:8090/api/ha/synk"
+    method: POST
+    headers:
+      X-Api-Key: !secret underhall_api_key
+
+automation:
+  # Notis när en ny arbetsorder skapas (förebyggande eller felanmälan)
+  - id: underhall_ny_ao
+    alias: "Underhåll: ny arbetsorder"
+    triggers:
+      - trigger: event
+        event_type: underhall_ao_skapad
+    actions:
+      - action: notify.mobile_app_din_telefon
+        data:
+          title: "Underhåll: {{ trigger.event.data.titel }}"
+          message: >
+            {{ trigger.event.data.objekt or '' }} – förfaller {{ trigger.event.data.forfaller }}
+            ({{ trigger.event.data.ao }})
+          data:
+            url: "http://192.168.50.X:8090/#/ao"
+            clickAction: "http://192.168.50.X:8090/#/ao"
+
+  # Påminnelse när något blivit försenat
+  - id: underhall_forsenad
+    alias: "Underhåll: försenad arbetsorder"
+    triggers:
+      - trigger: event
+        event_type: underhall_ao_forsenad
+    actions:
+      - action: notify.mobile_app_din_telefon
+        data:
+          title: "Försenat underhåll"
+          message: "{{ trigger.event.data.titel }} skulle gjorts {{ trigger.event.data.forfaller }}"
+
+  # Exempel: läckagesensor skapar en akut felanmälan
+  - id: underhall_lacka_disk
+    alias: "Underhåll: läcka under diskmaskinen"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.lacka_diskmaskin   # byt mot din sensor
+        to: "on"
+    actions:
+      - action: rest_command.underhall_felanmalan
+        data:
+          title: "Vattenläcka under diskmaskinen"
+          objekt: "VIT.DISK"
+          description: "Läckagesensorn larmade {{ now().strftime('%Y-%m-%d %H:%M') }}"
+          priority: 1
+
+  # Exempel: avfuktaren rapporterar fel/full tank
+  - id: underhall_avfuktare_fel
+    alias: "Underhåll: avfuktaren larmar"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.avfuktare_tank_full   # byt mot din entitet
+        to: "on"
+        for: "02:00:00"
+    actions:
+      - action: rest_command.underhall_felanmalan
+        data:
+          title: "Avfuktaren: tanken har varit full i 2 timmar"
+          objekt: "VIT.AVF"
+          priority: 2
+
+  # Morgonpåminnelse om det finns försenat underhåll
+  - id: underhall_morgon
+    alias: "Underhåll: morgonpåminnelse"
+    triggers:
+      - trigger: time
+        at: "07:30:00"
+    conditions:
+      - condition: numeric_state
+        entity_id: sensor.underhall_forsenade
+        above: 0
+    actions:
+      - action: notify.mobile_app_din_telefon
+        data:
+          title: "{{ states('sensor.underhall_forsenade') }} försenade underhållsuppgifter"
+          message: >
+            {{ state_attr('sensor.underhall_forsenade', 'arbetsordrar')
+               | map(attribute='titel') | join(', ') }}
