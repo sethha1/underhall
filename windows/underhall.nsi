@@ -95,6 +95,7 @@ Section "Uninstall"
   Delete "$INSTDIR\Avinstallera.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNINSTKEY}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPKEY}"
   IfSilent done
   MessageBox MB_YESNO|MB_ICONQUESTION "Vill du också ta bort din data (objekt, arbetsordrar, bilder och dokument)?$\r$\n$\r$\nVälj Nej om du vill behålla den till en senare installation.$\r$\n$\r$\nMappen: $LOCALAPPDATA\Underhall" /SD IDNO IDNO done
     RMDir /r "$LOCALAPPDATA\Underhall"

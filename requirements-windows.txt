@@ -4,3 +4,6 @@ uvicorn
 httpx
 python-multipart
 colorama
+segno
+pystray
+pillow

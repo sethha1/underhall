@@ -14,16 +14,16 @@ import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
-from . import db, ha, maintenance as m, seed
+from . import db, ha, maintenance as m, mobile, seed
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 DOCS_DIR = os.path.join(db.DATA_DIR, "dokument")
 UI_PASSWORD = os.environ.get("UI_PASSWORD", "")
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
 
 async def sync_loop():
@@ -37,6 +37,7 @@ async def sync_loop():
 @asynccontextmanager
 async def lifespan(app):
     db.get_conn()
+    mobile.init()
     os.makedirs(DOCS_DIR, exist_ok=True)
     if not db.get_setting("api_key"):
         db.set_setting("api_key", os.environ.get("API_KEY") or secrets.token_urlsafe(24))
@@ -71,6 +72,21 @@ async def auth(request: Request, call_next):
         if not key or not secrets.compare_digest(key, db.get_setting("api_key") or ""):
             return JSONResponse({"detail": "Fel eller saknad API-nyckel"}, status_code=401)
         return await call_next(request)
+    # Anrop från nätverket (telefoner): kräver parkopplad enhet där det är påslaget
+    host = request.client.host if request.client else ""
+    if not mobile.is_local(host) and mobile.require_pairing():
+        if mobile.DESKTOP and not mobile.enabled():
+            return mobile.page("Mobilåtkomst är avstängd",
+                               "Slå på mobilåtkomst i Underhåll på datorn: Inställningar → Mobil.")
+        if path not in PUBLIC_PATHS:
+            token = request.cookies.get(mobile.COOKIE) or request.headers.get("x-device-token")
+            if not mobile.device_for(token):
+                if path.startswith("/api/"):
+                    return JSONResponse({"detail": "Enheten är inte parkopplad"}, status_code=401)
+                return mobile.page("Telefonen är inte parkopplad",
+                                   "Öppna Underhåll på datorn, gå till <b>Inställningar → Mobil</b> och skanna "
+                                   "QR-koden med telefonen (med kameran eller Underhåll-appen).")
+        return await call_next(request)
     if UI_PASSWORD and path != "/health":
         hdr = request.headers.get("authorization", "")
         ok = False
@@ -83,6 +99,9 @@ async def auth(request: Request, call_next):
         if not ok:
             return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="Underhall"'})
     return await call_next(request)
+
+
+PUBLIC_PATHS = {"/pair", "/health", "/manifest.json", "/icon-256.png"}
 
 
 def need(row, what="Posten"):
@@ -117,8 +136,11 @@ def insert(table, data, fields):
 
 # ---------- Översikt ----------
 @app.get("/health")
-def health():
-    return {"ok": True, "version": VERSION, "data_dir": os.path.abspath(db.DATA_DIR)}
+def health(request: Request):
+    out = {"ok": True, "version": VERSION}
+    if mobile.is_local(request.client.host if request.client else ""):
+        out["data_dir"] = os.path.abspath(db.DATA_DIR)  # används av startprogrammet, visas inte utåt
+    return out
 
 
 @app.get("/api/ping")
@@ -517,6 +539,82 @@ async def ha_entities():
 @app.post("/api/sync")
 async def sync_now():
     return await ha.sync()
+
+
+# ---------- Mobil / parkoppling ----------
+def _base_urls(request: Request):
+    if mobile.DESKTOP:
+        port = mobile.lan_port()
+        return [f"http://{a}:{port}" for a in mobile.lan_addresses()]
+    host = request.url.hostname or ""
+    port = request.url.port
+    hosts = [host] if host and not mobile.is_local(host) else mobile.lan_addresses()
+    return [f"{request.url.scheme}://{h}{':' + str(port) if port else ''}" for h in hosts]
+
+
+@app.get("/api/mobile")
+def mobile_status(request: Request):
+    on = mobile.enabled() or not mobile.DESKTOP
+    urls = _base_urls(request) if on else []
+    out = {"desktop": mobile.DESKTOP, "enabled": mobile.enabled(), "require_pairing": mobile.require_pairing(),
+           "urls": urls, "devices": mobile.devices(), "autostart_supported": mobile.autostart_supported(),
+           "autostart": mobile.autostart_get(), "lan_running": db.get_setting("lan_running") == "1",
+           "lan_error": db.get_setting("lan_error") or "", "qr": "", "pair_url": "", "expires": None}
+    if on and urls:
+        if mobile.require_pairing():
+            code, exp = mobile.current_code()
+            out["pair_url"] = f"{urls[0]}/pair?k={code}"
+            out["expires"] = int(exp)
+        else:
+            out["pair_url"] = urls[0] + "/"
+        out["qr"] = mobile.qr_svg(out["pair_url"])
+    return out
+
+
+@app.post("/api/mobile")
+def mobile_update(request: Request, data: dict = Body(...)):
+    if "enabled" in data:
+        db.set_setting("mobile_enabled", "1" if data["enabled"] else "0")
+        if data["enabled"]:
+            mobile.current_code(renew=True)
+        db.log("Mobilåtkomst " + ("påslagen" if data["enabled"] else "avstängd"))
+    if "require_pairing" in data and not mobile.DESKTOP:
+        db.set_setting("require_pairing", "1" if data["require_pairing"] else "0")
+    if "autostart" in data:
+        mobile.autostart_set(bool(data["autostart"]))
+    return mobile_status(request)
+
+
+@app.post("/api/mobile/new-code")
+def mobile_new_code(request: Request):
+    mobile.current_code(renew=True)
+    return mobile_status(request)
+
+
+@app.delete("/api/mobile/devices/{did}")
+def mobile_remove(did: int, request: Request):
+    mobile.remove_device(did)
+    db.log("En parkopplad enhet togs bort")
+    return mobile_status(request)
+
+
+@app.get("/pair")
+def pair(request: Request, k: str = "", name: str = ""):
+    if not mobile.require_pairing():
+        return RedirectResponse("/")
+    if not mobile.check_code(k):
+        return mobile.page("Koden fungerar inte",
+                           "QR-koden är för gammal eller redan använd. Visa en ny kod i Underhåll på datorn "
+                           "(Inställningar → Mobil) och skanna igen.", status=400)
+    ua = request.headers.get("user-agent", "")
+    if not name:
+        name = "Underhåll-appen" if "UnderhallApp" in ua else ("Android" if "Android" in ua else
+                                                               "iPhone" if "iPhone" in ua else "Webbläsare")
+    token = mobile.add_device(name, ua)
+    resp = RedirectResponse("/", status_code=303)
+    resp.set_cookie(mobile.COOKIE, token, max_age=5 * 365 * 24 * 3600, httponly=True, samesite="lax")
+    resp.headers["X-Device-Token"] = token
+    return resp
 
 
 @app.get("/api/setup")

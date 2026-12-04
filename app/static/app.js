@@ -792,7 +792,74 @@ async function renderFault() {
 }
 
 /* ---------- Inställningar ---------- */
-async function renderSettings() {
+const ANDROID_APP_URL = "https://github.com/sethha1/underhall/releases/latest";
+let mobileTimer = null;
+
+async function renderMobileCard() {
+  const el = $("#mobil-card");
+  if (!el) return;
+  clearInterval(mobileTimer);
+  const m = await GET("/api/mobile");
+  const on = m.desktop ? m.enabled : true;
+  const left = () => m.expires ? Math.max(0, Math.round((m.expires * 1000 - Date.now()) / 1000)) : 0;
+  const devs = m.devices.length ? `<div class="list">${m.devices.map(d => `<div class="row" style="cursor:default"><span class="ficon">📱</span>
+      <div class="main"><div class="t">${esc(d.name)}</div><div class="s">Parkopplad ${fmtDate(d.created)}${d.last_seen ? " · senast " + esc(d.last_seen.slice(0, 16)) : ""}</div></div>
+      <button class="small danger" data-rmdev="${d.id}">Ta bort</button></div>`).join("")}</div>` : `<div class="empty">Inga telefoner parkopplade än.</div>`;
+  el.innerHTML = `<h2 style="display:flex;align-items:center;gap:8px">📱 Mobil ${m.desktop ? `<label class="switch"><input type="checkbox" id="mob-on" ${m.enabled ? "checked" : ""}><span></span></label>` : ""}</h2>
+    ${!on ? `<p class="hint" style="margin-top:0">Använd Underhåll i telefonen när den är på samma wifi som den här datorn. Slå på mobilåtkomst, så visas en QR-kod att skanna.</p>
+      <p class="hint">Datorn måste vara på och Underhåll igång (ikonen vid klockan).</p>` : `
+    <div class="mob-grid">
+      <div class="qr">${m.qr || ""}</div>
+      <div>
+        ${m.lan_error ? `<p style="color:var(--red);margin-top:0">${esc(m.lan_error)}</p>` : ""}
+        ${m.desktop && !m.lan_running && !m.lan_error ? `<p class="hint" style="margin-top:0">Startar nätverksservern…</p>` : ""}
+        ${!m.urls.length ? `<p style="color:var(--red);margin-top:0">Hittar ingen nätverksadress. Är datorn ansluten till wifi eller nätverkskabel?</p>` : `
+        <ol class="steps">
+          <li>Anslut telefonen till <b>samma wifi</b> som datorn.</li>
+          <li>Skanna QR-koden med <b>Underhåll-appen</b> eller telefonens kamera.</li>
+          ${m.require_pairing ? `<li>Klart! Telefonen kommer ihåg kopplingen.</li>` : ""}
+        </ol>
+        ${m.require_pairing ? `<p class="hint">Koden gäller en telefon och i <b id="mob-left">${Math.floor(left() / 60)}:${String(left() % 60).padStart(2, "0")}</b> till. <button class="small" id="mob-new">Ny kod</button></p>` : ""}
+        <p class="hint">Adress: <code>${esc(m.urls[0])}</code>${m.urls.length > 1 ? `<br>Andra adresser: ${m.urls.slice(1).map(u => `<code>${esc(u)}</code>`).join(" ")}` : ""}</p>`}
+        ${m.desktop ? `<p class="hint">Första gången frågar Windows om brandväggen. Välj <b>Tillåt</b> för privata nätverk.</p>` : ""}
+        <p class="hint"><a href="${ANDROID_APP_URL}" target="_blank" rel="noopener">Ladda ner Android-appen</a> · fungerar även i telefonens webbläsare.</p>
+      </div>
+    </div>
+    ${!m.desktop ? `<label class="check hint" style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="mob-req" ${m.require_pairing ? "checked" : ""}> Kräv parkoppling för telefoner och andra datorer</label>` : ""}
+    <h3>Parkopplade telefoner</h3>${devs}`}
+    ${m.autostart_supported ? `<label class="check" style="display:flex;gap:8px;align-items:center;margin-top:14px;font-size:14px"><input type="checkbox" id="mob-auto" ${m.autostart ? "checked" : ""}> Starta Underhåll med Windows (i bakgrunden)</label>
+      <p class="hint" style="margin:4px 0 0">Bra om telefonen ska kunna nå programmet utan att du öppnar det först.</p>` : ""}`;
+  if ($("#mob-on")) $("#mob-on").onchange = async e => {
+    await POST("/api/mobile", { enabled: e.target.checked });
+    if (e.target.checked) setTimeout(renderMobileCard, 2500);
+    renderMobileCard();
+  };
+  if ($("#mob-req")) $("#mob-req").onchange = async e => { await POST("/api/mobile", { require_pairing: e.target.checked }); renderMobileCard(); };
+  if ($("#mob-auto")) $("#mob-auto").onchange = async e => { await POST("/api/mobile", { autostart: e.target.checked }); toast(e.target.checked ? "Startar med Windows" : "Startar inte med Windows"); };
+  if ($("#mob-new")) $("#mob-new").onclick = async () => { await POST("/api/mobile/new-code"); renderMobileCard(); };
+  $$("[data-rmdev]", el).forEach(b => b.onclick = async () => {
+    if (!confirm("Ta bort telefonen? Den kommer inte längre åt Underhåll förrän den parkopplas igen.")) return;
+    await DEL(`/api/mobile/devices/${b.dataset.rmdev}`); renderMobileCard();
+  });
+  if (on && m.require_pairing && m.expires) {
+    let devCount = m.devices.length;
+    mobileTimer = setInterval(async () => {
+      if (!document.body.contains(el)) return clearInterval(mobileTimer);
+      const l = left();
+      const span = $("#mob-left");
+      if (span) span.textContent = `${Math.floor(l / 60)}:${String(l % 60).padStart(2, "0")}`;
+      if (l <= 0) return renderMobileCard();
+      if (l % 5 === 0) {  // ny telefon parkopplad? uppdatera listan
+        const n = (await GET("/api/mobile")).devices.length;
+        if (n !== devCount) { devCount = n; toast("Telefonen är parkopplad"); renderMobileCard(); }
+      }
+    }, 1000);
+  } else if (m.desktop && m.enabled && !m.lan_running) {
+    mobileTimer = setTimeout(renderMobileCard, 2000);
+  }
+}
+
+async function renderSettings(arg) {
   const s = await GET("/api/settings");
   const haOn = !!(s.has_token && s.ha_url);
   const ents = haOn ? await GET("/api/ha-entities") : { todos: [] };
@@ -811,7 +878,10 @@ async function renderSettings() {
         ${haOn ? `<p class="hint">Senaste synk: ${esc(s.last_sync || "aldrig")} ${s.last_sync_error ? `<br><span style="color:var(--red)">${esc(s.last_sync_error)}</span>` : ""}</p>` : ""}
         <div class="modal-foot">${haOn ? `<button id="ha-off" class="left danger">Koppla från</button>` : ""}<button id="test">Testa anslutning</button>${haOn ? `<button id="sync">Synka nu</button>` : ""}<button class="primary" id="save">Spara</button></div>`;
   view.innerHTML = `<h1>Inställningar</h1>
+    ${window.UnderhallApp ? `<div class="card" style="margin-bottom:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>📱 Du använder Underhåll-appen.</span>
+      <button class="small" onclick="UnderhallApp.changeServer()" style="margin-left:auto">Byt dator/server</button></div>` : ""}
     <div class="grid cols-2">
+      <div class="card" id="mobil-card"><h2>📱 Mobil</h2><div class="empty">Laddar…</div></div>
       <div class="card"><h2>Säkerhetskopia</h2>
         <p class="hint" style="margin-top:0">Spara undan allt (objekt, planer, arbetsordrar, bilder och dokument) i en fil, t.ex. på ett USB-minne eller i molnet. Gör det gärna regelbundet.</p>
         <p style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn primary" href="/api/backup" style="background:var(--accent);color:#fff;border-color:var(--accent)">⬇ Spara säkerhetskopia (.zip)</a>
@@ -890,6 +960,7 @@ async function renderSettings() {
     cache = { assets: [], parts: [] };
     location.hash = "#/"; route();
   };
+  renderMobileCard().then(() => { if (arg === "mobil") $("#mobil-card").scrollIntoView({ behavior: "smooth" }); });
   const log = await GET("/api/log");
   $("#log").innerHTML = log.map(l => `<div style="padding:3px 0;border-bottom:1px solid var(--line);${l.level === "error" ? "color:var(--red)" : ""}"><span class="hint">${esc(l.ts)}</span> ${esc(l.message)}</div>`).join("") || `<div class="empty">Tom</div>`;
 }
