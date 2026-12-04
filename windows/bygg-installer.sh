@@ -67,7 +67,7 @@ cp -r "$ROOT/app" "$W/stage/app"; rm -rf "$W/stage/app/__pycache__"
 cp "$ROOT/Underhall.pyw" "$HERE/underhall.ico" "$W/stage/"
 cp "$W/stage/python/LICENSE_PYTHON.txt" "$W/stage/LICENS.txt"
 printf 'Den här mappen är en installerad version av Underhåll.\r\nDin data ligger i %%LOCALAPPDATA%%\\Underhall\\data\r\n' > "$W/stage/installerad.txt"
-"python$PYVER" -m compileall -q -j0 "$W/stage/python/Lib" "$W/stage/app" >/dev/null 2>&1 || true
+"$(command -v python$PYVER || command -v python3)" -m compileall -q -j0 "$W/stage/python/Lib" "$W/stage/app" >/dev/null 2>&1 || true
 VER=$(grep -o 'VERSION = "[0-9.]*"' "$ROOT/app/main.py" | grep -o '[0-9.]*')
 SIZE=$(du -sk "$W/stage" | cut -f1)
 mkdir -p "$ROOT/dist"

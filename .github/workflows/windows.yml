@@ -1,0 +1,62 @@
+name: Bygg Windows-installation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "Underhall.pyw"
+      - "windows/**"
+      - "requirements-windows.txt"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verktyg
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q nsis p7zip-full
+          pip install zstandard packaging
+
+      - name: Bygg Underhall-setup.exe
+        run: bash windows/bygg-installer.sh
+
+      - name: Version
+        id: ver
+        run: echo "v=$(grep -o 'VERSION = "[0-9.]*"' app/main.py | grep -o '[0-9.]*')" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Underhall-setup-${{ steps.ver.outputs.v }}
+          path: dist/Underhall-setup-*.exe
+
+      - name: Publicera som release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="windows-${{ steps.ver.outputs.v }}"
+          FILE=$(ls dist/Underhall-setup-*.exe)
+          cp "$FILE" dist/Underhall-setup.exe
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE" dist/Underhall-setup.exe --clobber
+          else
+            gh release create "$TAG" "$FILE" dist/Underhall-setup.exe --latest=false \
+              --title "Underhåll för Windows ${{ steps.ver.outputs.v }}" \
+              --notes "Kör Underhall-setup.exe. Allt som behövs följer med och det krävs inga administratörsrättigheter. Windows kan varna eftersom filen inte är kodsignerad: välj Mer information → Kör ändå."
+          fi

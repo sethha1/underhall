@@ -1,5 +1,7 @@
 # Underhåll
 
+**Ladda ner:** [Windows-installation och Android-app (Releases)](https://github.com/sethha1/underhall/releases)
+
 Ett lokalt underhållssystem för villan och dina tillgångar, upplagt ungefär som MaintMaster och kopplat till Home Assistant.
 
 ## Vad det gör
@@ -24,6 +26,22 @@ Första gången programmet startar visas en **startguide** där man väljer **Vi
 - Stora mobilfoton krymps automatiskt till högst 2000 pixlar innan de laddas upp, vanligtvis från 5–10 MB till under 1 MB.
 - Övriga filer, till exempel PDF, Word och Excel, visas som en lista. PDF öppnas i webbläsaren och övriga filer laddas ner.
 - Största tillåtna filstorlek är 50 MB och kan ändras med `MAX_UPLOAD_MB`.
+
+## Mobil och Android-app
+
+Underhåll går att använda i telefonen när den är på samma wifi som datorn.
+
+1. **Slå på mobilåtkomst:** gå till *Inställningar → Mobil* i Underhåll på datorn, eller använd ikonen vid klockan, och slå på **Mobilåtkomst**. Första gången frågar Windows om brandväggen. Välj *Tillåt* för privata nätverk.
+2. **Installera appen:** ladda ner **Underhall.apk** från [Releases](https://github.com/sethha1/underhall/releases/latest) och installera den. Telefonen behöver tillåta installation från okänd källa. Det går också att använda telefonens webbläsare utan app.
+3. **Parkoppla:** skanna QR-koden med appen eller med kameran. Koden gäller i 10 minuter och för en telefon. Parkopplade telefoner syns i listan och kan tas bort där.
+
+**Bra att veta:**
+- **Ikonen vid klockan:** Windows-programmet ligger kvar där när fönstret stängs, så att telefonen fortfarande når det. Avsluta via ikonen.
+- **Starta med Windows:** slå på det under *Inställningar → Mobil* eller i ikonens meny, så är programmet alltid igång.
+- **Hemifrån:** telefonen når bara datorn på hemnätverket. Med Tailscale eller liknande VPN på både dator och telefon går det också hemifrån.
+- **Serverinstallation (Proxmox/Docker):** appen ansluter med adressen, till exempel `http://192.168.50.115:8090`. Parkoppling kan krävas genom att kryssa i *Kräv parkoppling* under Inställningar → Mobil.
+
+Android-appen finns i `android/` och byggs automatiskt av GitHub Actions vid varje ändring. Den finns sedan under Releases. Windows-installationen byggs på samma sätt.
 
 ## Koppling till Home Assistant
 
