@@ -24,6 +24,10 @@ class SetupActivity : AppCompatActivity() {
         val url = findViewById<EditText>(R.id.url)
         Prefs.server(this)?.let { url.setText(it) }
 
+        intent?.data?.let { uri ->
+            if (uri.scheme == "underhall") uri.getQueryParameter("url")?.let { connect(it); return }
+        }
+
         findViewById<Button>(R.id.scan).setOnClickListener {
             scanner.launch(
                 ScanOptions()

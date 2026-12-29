@@ -137,6 +137,8 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
+        // Gör det möjligt att felsöka sidan via chrome://inspect och loggar
+        WebView.setWebContentsDebuggingEnabled(true)
         CookieManager.getInstance().setAcceptCookie(true)
         web.settings.apply {
             javaScriptEnabled = true
@@ -166,6 +168,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                android.util.Log.i("Underhall", "Sidan laddad: $url")
                 progress.visibility = View.GONE
                 swipe.isRefreshing = false
                 if (mainFrameFailed) return
@@ -177,6 +180,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                android.util.Log.w("Underhall", "Fel ${error.errorCode} ${error.description} ${request.url}")
                 if (request.isForMainFrame) {
                     mainFrameFailed = true
                     showError(true)
@@ -184,11 +188,16 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-                // Sidor med felkod (t.ex. "inte parkopplad") visas som de är; hanteras i onPageFinished
+                android.util.Log.w("Underhall", "HTTP ${errorResponse.statusCode} ${request.url}")
             }
         }
 
         web.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(msg: android.webkit.ConsoleMessage): Boolean {
+                android.util.Log.i("Underhall", "JS ${msg.messageLevel()}: ${msg.message()} (${msg.sourceId()}:${msg.lineNumber()})")
+                return super.onConsoleMessage(msg)
+            }
+
             override fun onShowFileChooser(
                 webView: WebView,
                 callback: ValueCallback<Array<Uri>>,
