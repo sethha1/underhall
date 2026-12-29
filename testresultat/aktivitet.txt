@@ -1,0 +1,1 @@
+    topResumedActivity=ActivityRecord{bb061c6 u0 se.underhall.app/.MainActivity t8}
