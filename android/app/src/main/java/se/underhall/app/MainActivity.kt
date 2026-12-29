@@ -49,6 +49,7 @@ class MainActivity : AppCompatActivity() {
     private var base: String = ""
     private var mainFrameFailed = false
     private var pageRendered = false
+    private var pageFinished = false
     private val diag = ArrayDeque<String>()
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val watchdog = Runnable { checkRendered() }
@@ -115,7 +116,7 @@ class MainActivity : AppCompatActivity() {
         swipe.setOnRefreshListener { web.reload() }
         swipe.setOnChildScrollUpCallback { _, _ -> web.scrollY > 0 }
 
-        findViewById<Button>(R.id.retry).setOnClickListener { showError(false); web.loadUrl(base + "/") }
+        findViewById<Button>(R.id.retry).setOnClickListener { showError(false); load(base + "/") }
         findViewById<Button>(R.id.changeServer).setOnClickListener { openSetup() }
         findViewById<TextView>(R.id.errorTitle).setOnLongClickListener { showDiagnostics("Felinfo"); true }
         note("Start, server $base")
@@ -127,7 +128,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
-        else web.loadUrl(intent.getStringExtra(EXTRA_START_URL) ?: "$base/")
+        else load(intent.getStringExtra(EXTRA_START_URL) ?: "$base/")
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -135,7 +136,7 @@ class MainActivity : AppCompatActivity() {
         intent.getStringExtra(EXTRA_START_URL)?.let {
             base = Prefs.server(this) ?: base
             showError(false)
-            web.loadUrl(it)
+            load(it)
         }
     }
 
@@ -181,12 +182,11 @@ class MainActivity : AppCompatActivity() {
                 pageRendered = false
                 progress.visibility = View.VISIBLE
                 note("Laddar: $url")
-                handler.removeCallbacks(watchdog)
-                handler.postDelayed(watchdog, 15000)
             }
 
             override fun onPageFinished(view: WebView, url: String) {
                 note("Sidan laddad: $url")
+                pageFinished = true
                 progress.visibility = View.GONE
                 swipe.isRefreshing = false
                 if (mainFrameFailed) return
@@ -208,12 +208,26 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                note("WebView-processen avslutades (krasch=${detail.didCrash()})")
+                showDiagnostics("Sidan kraschade")
+                return true
+            }
+
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
                 note("HTTP ${errorResponse.statusCode} ${request.url}")
             }
         }
 
         web.webChromeClient = object : WebChromeClient() {
+            private var lastProgressLogged = -1
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                if (newProgress / 25 != lastProgressLogged) {
+                    lastProgressLogged = newProgress / 25
+                    note("Laddat $newProgress %")
+                }
+            }
+
             override fun onConsoleMessage(msg: android.webkit.ConsoleMessage): Boolean {
                 note("JS ${msg.messageLevel()}: ${msg.message()} (${msg.sourceId()?.substringAfterLast('/')}:${msg.lineNumber()})")
                 return super.onConsoleMessage(msg)
@@ -305,13 +319,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun load(url: String) {
+        pageFinished = false
+        pageRendered = false
+        note("Öppnar $url")
+        handler.removeCallbacks(watchdog)
+        handler.postDelayed(watchdog, 15000)
+        web.loadUrl(url)
+    }
+
+    /** Testar servern direkt (utan WebView) och lägger resultatet i felinfon. */
+    private fun probe(done: () -> Unit) {
+        Thread {
+            val r = try {
+                val c = java.net.URL("$base/health").openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 5000; c.readTimeout = 5000
+                val code = c.responseCode
+                c.disconnect()
+                "Direkttest av $base/health: svar $code"
+            } catch (e: Exception) {
+                "Direkttest av $base/health: ${e.javaClass.simpleName}: ${e.message}"
+            }
+            runOnUiThread { note(r); done() }
+        }.start()
+    }
+
     /** Visar felinfo om sidan inte har ritat något (vit skärm). */
     private fun checkRendered() {
         if (errorView.visibility == View.VISIBLE || mainFrameFailed) return
+        if (!pageFinished) {
+            note("Sidan har inte laddats klart efter 15 s")
+            probe { showDiagnostics("Sidan laddas inte") }
+            return
+        }
+        var answered = false
+        handler.postDelayed({
+            if (!answered) { note("Sidan svarar inte på JavaScript"); probe { showDiagnostics("Sidan visas inte") } }
+        }, 3000)
         web.evaluateJavascript(
             "(function(){var v=document.getElementById('view');var b=document.body;" +
                 "return [document.readyState, b?b.innerText.length:-1, v?v.children.length:-1, location.href].join('|');})()"
         ) { res ->
+            answered = true
             note("Kontroll: $res")
             val parts = res.trim('"').split("|")
             val textLen = parts.getOrNull(1)?.toIntOrNull() ?: -1
