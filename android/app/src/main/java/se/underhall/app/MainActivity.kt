@@ -48,6 +48,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var errorView: View
     private var base: String = ""
     private var mainFrameFailed = false
+    private var pageRendered = false
+    private val diag = ArrayDeque<String>()
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val watchdog = Runnable { checkRendered() }
+
+    /** Logg som visas i felinfo-rutan (och i logcat). */
+    private fun note(text: String) {
+        val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date())
+        android.util.Log.i("Underhall", text)
+        diag.addLast("$t $text")
+        while (diag.size > 40) diag.removeFirst()
+    }
 
     // Filval och kamera för <input type="file">
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
@@ -105,6 +117,8 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.retry).setOnClickListener { showError(false); web.loadUrl(base + "/") }
         findViewById<Button>(R.id.changeServer).setOnClickListener { openSetup() }
+        findViewById<TextView>(R.id.errorTitle).setOnLongClickListener { showDiagnostics("Felinfo"); true }
+        note("Start, server $base")
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -164,11 +178,15 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 mainFrameFailed = false
+                pageRendered = false
                 progress.visibility = View.VISIBLE
+                note("Laddar: $url")
+                handler.removeCallbacks(watchdog)
+                handler.postDelayed(watchdog, 15000)
             }
 
             override fun onPageFinished(view: WebView, url: String) {
-                android.util.Log.i("Underhall", "Sidan laddad: $url")
+                note("Sidan laddad: $url")
                 progress.visibility = View.GONE
                 swipe.isRefreshing = false
                 if (mainFrameFailed) return
@@ -177,24 +195,27 @@ class MainActivity : AppCompatActivity() {
                     "(function(){var t=document.body?document.body.innerText:'';" +
                         "return t.indexOf('inte parkopplad')>=0||t.indexOf('Koden fungerar inte')>=0||t.indexOf('Mobilåtkomst är avstängd')>=0;})()"
                 ) { res -> if (res == "true") showUnpaired() }
+                handler.removeCallbacks(watchdog)
+                handler.postDelayed(watchdog, 4000)
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                android.util.Log.w("Underhall", "Fel ${error.errorCode} ${error.description} ${request.url}")
+                note("Fel ${error.errorCode} ${error.description} ${request.url}")
                 if (request.isForMainFrame) {
                     mainFrameFailed = true
                     showError(true)
+                    findViewById<TextView>(R.id.errorServer).text = base + "\n" + diag.takeLast(4).joinToString("\n")
                 }
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-                android.util.Log.w("Underhall", "HTTP ${errorResponse.statusCode} ${request.url}")
+                note("HTTP ${errorResponse.statusCode} ${request.url}")
             }
         }
 
         web.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(msg: android.webkit.ConsoleMessage): Boolean {
-                android.util.Log.i("Underhall", "JS ${msg.messageLevel()}: ${msg.message()} (${msg.sourceId()}:${msg.lineNumber()})")
+                note("JS ${msg.messageLevel()}: ${msg.message()} (${msg.sourceId()?.substringAfterLast('/')}:${msg.lineNumber()})")
                 return super.onConsoleMessage(msg)
             }
 
@@ -282,6 +303,34 @@ class MainActivity : AppCompatActivity() {
             filePathCallback?.onReceiveValue(null)
             filePathCallback = null
         }
+    }
+
+    /** Visar felinfo om sidan inte har ritat något (vit skärm). */
+    private fun checkRendered() {
+        if (errorView.visibility == View.VISIBLE || mainFrameFailed) return
+        web.evaluateJavascript(
+            "(function(){var v=document.getElementById('view');var b=document.body;" +
+                "return [document.readyState, b?b.innerText.length:-1, v?v.children.length:-1, location.href].join('|');})()"
+        ) { res ->
+            note("Kontroll: $res")
+            val parts = res.trim('"').split("|")
+            val textLen = parts.getOrNull(1)?.toIntOrNull() ?: -1
+            pageRendered = textLen > 20
+            if (!pageRendered) showDiagnostics("Sidan visas inte")
+        }
+    }
+
+    private fun showDiagnostics(title: String) {
+        findViewById<TextView>(R.id.errorTitle).text = title
+        findViewById<TextView>(R.id.errorText).text =
+            "Skicka gärna en skärmdump av detta till den som hjälper dig.\n\n" +
+                "App ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} · " +
+                "WebView ${androidx.webkit.WebViewCompat.getCurrentWebViewPackage(this)?.versionName ?: "?"}\n\n" +
+                diag.joinToString("\n")
+        findViewById<TextView>(R.id.errorServer).text = base
+        errorView.visibility = View.VISIBLE
+        progress.visibility = View.GONE
+        swipe.isRefreshing = false
     }
 
     private fun showError(show: Boolean) {
